@@ -18,8 +18,8 @@ export const TODO_COLUMNS: Array<{
   label: string;
   hint: string;
 }> = [
-  { key: 'learned', label: 'Learn', hint: 'Understood the core pattern' },
-  { key: 'practiced', label: 'Practice', hint: 'Solved / attempted it yourself' },
+  { key: 'learned', label: 'Solved', hint: 'Solved the problem' },
+  { key: 'practiced', label: 'Practice', hint: 'Practiced it yourself' },
   { key: 'optimal', label: 'Optimal', hint: 'Can explain optimal time & space' },
   { key: 'revised', label: 'Revision', hint: 'Re-solved cleanly from memory' },
 ];
@@ -32,7 +32,7 @@ export const EMPTY_CHECKS: TodoChecks = {
 };
 
 export function isInTodo(problem: ProblemRecord): boolean {
-  return problem.inTodo === true || (problem.inTodo === undefined && problem.status === 'todo');
+  return Boolean(problem.inTodo);
 }
 
 export function isTodoMastered(problem: ProblemRecord): boolean {

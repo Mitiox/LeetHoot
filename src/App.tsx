@@ -39,6 +39,7 @@ import type {
   ConfidenceLevel,
   FetchedQuestion,
   GoalTargets,
+  LastMonthQuestion,
   LeetCodeProfile,
   ProblemRecord,
   ProblemStatus,
@@ -116,6 +117,7 @@ export default function App() {
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [inspectorId, setInspectorId] = useState<string | null>(null);
+  const [inspectorFallback, setInspectorFallback] = useState<FetchedQuestion | undefined>(undefined);
   const [lastBackupAt, setLastBackupAt] = useState<number | null>(loadLastBackupAt);
   const [backupSnoozedAt, setBackupSnoozedAt] = useState<number | null>(loadBackupSnoozedAt);
   const [toast, setToast] = useState<string | null>(null);
@@ -341,7 +343,12 @@ export default function App() {
       setProblems((prev) => {
         const existing = prev.find((p) => p.id === nid);
         if (existing) {
-          const lastSolvedAt = status === 'solved' ? existing.lastSolvedAt || now : existing.lastSolvedAt;
+          const lastSolvedAt =
+            status === 'solved'
+              ? existing.status === 'solved'
+                ? existing.lastSolvedAt || now
+                : now
+              : undefined;
           return prev.map((p) =>
             p.id === nid
               ? {
@@ -351,7 +358,6 @@ export default function App() {
                   status,
                   updatedAt: now,
                   lastSolvedAt,
-                  inTodo: status === 'todo' ? true : p.inTodo,
                 }
               : p,
           );
@@ -369,7 +375,12 @@ export default function App() {
     setProblems((prev) =>
       prev.map((p) => {
         if (p.id !== id) return p;
-        const lastSolvedAt = status === 'solved' ? now : p.lastSolvedAt;
+        const lastSolvedAt =
+          status === 'solved'
+            ? p.status === 'solved'
+              ? p.lastSolvedAt || now
+              : now
+            : undefined;
         return {
           ...p,
           status,
@@ -392,7 +403,7 @@ export default function App() {
           );
         }
         if (confidence !== null && fallback) {
-          return [buildRecord(fallback, 'attempted', confidence, '', now), ...prev];
+          return [buildRecord(fallback, 'todo', confidence, '', now), ...prev];
         }
         return prev;
       });
@@ -422,9 +433,9 @@ export default function App() {
             ? {
                 ...p,
                 inTodo: true,
-                checks: p.checks ?? {
-                  ...EMPTY_CHECKS,
-                  practiced: p.status === 'solved' || p.status === 'attempted',
+                checks: {
+                  ...(p.checks ?? EMPTY_CHECKS),
+                  learned: p.status === 'solved' ? true : Boolean(p.checks?.learned),
                 },
                 updatedAt: now,
               }
@@ -452,9 +463,9 @@ export default function App() {
           return {
             ...p,
             inTodo: true,
-            checks: p.checks ?? {
-              ...EMPTY_CHECKS,
-              practiced: p.status === 'solved' || p.status === 'attempted',
+            checks: {
+              ...(p.checks ?? EMPTY_CHECKS),
+              learned: p.status === 'solved' ? true : Boolean(p.checks?.learned),
             },
             updatedAt: now,
           };
@@ -483,6 +494,7 @@ export default function App() {
       setProblems((prev) => prev.filter((p) => p.id !== id));
       setExpandedId((curr) => (curr === id ? null : curr));
       setInspectorId((curr) => (curr === id ? null : curr));
+      setInspectorFallback((curr) => (curr?.id === id ? undefined : curr));
       showToast(`Removed #${id}`);
     },
     [showToast],
@@ -503,9 +515,9 @@ export default function App() {
           map.set(nid, {
             ...existing,
             inTodo: true,
-            checks: existing.checks ?? {
-              ...EMPTY_CHECKS,
-              practiced: existing.status === 'solved' || existing.status === 'attempted',
+            checks: {
+              ...(existing.checks ?? EMPTY_CHECKS),
+              learned: existing.status === 'solved' ? true : Boolean(existing.checks?.learned),
             },
             updatedAt: now,
           });
@@ -521,6 +533,103 @@ export default function App() {
     });
   }, []);
 
+  const handleSendHistoryToTodo = useCallback(
+    (question: LastMonthQuestion) => {
+      const nid = normalizeQuestionId(question.id);
+      const existing = problemMap.get(nid);
+      if (existing) {
+        if (isInTodo(existing)) {
+          showToast('Already in To Do');
+          return;
+        }
+        const now = Date.now();
+        setProblems((prev) =>
+          prev.map((p) =>
+            p.id === nid
+              ? {
+                  ...p,
+                  inTodo: true,
+                  checks: {
+                    ...(p.checks ?? EMPTY_CHECKS),
+                    learned: true,
+                  },
+                  updatedAt: now,
+                }
+              : p,
+          ),
+        );
+        showToast(`Exported #${nid} to To Do`);
+        return;
+      }
+      const now = Date.now();
+      setProblems((prev) => [
+        {
+          ...buildRecord(question, 'solved', null, '', now, question.solvedAt),
+          inTodo: true,
+          checks: { ...EMPTY_CHECKS, learned: true },
+        },
+        ...prev,
+      ]);
+      showToast(`Exported #${nid} to To Do`);
+    },
+    [problemMap, showToast],
+  );
+
+  const handleImportFromHistory = useCallback(
+    (items: LastMonthQuestion[]) => {
+      if (items.length === 0) return;
+      const now = Date.now();
+      let added = 0;
+      let updated = 0;
+      const existingMap = new Map<string, ProblemRecord>(problems.map((p) => [p.id, p]));
+      for (const item of items) {
+        const nid = normalizeQuestionId(item.id);
+        const prev = existingMap.get(nid);
+        if (!prev) added++;
+        else if (prev.status !== 'solved') updated++;
+      }
+
+      if (added === 0 && updated === 0) {
+        showToast('Already in Tracker');
+        return;
+      }
+
+      setProblems((prev) => {
+        const map = new Map<string, ProblemRecord>(
+          prev.map((p) => [normalizeQuestionId(p.id), p]),
+        );
+        items.forEach((item, idx) => {
+          const nid = normalizeQuestionId(item.id);
+          const existing = map.get(nid);
+          if (existing) {
+            if (existing.status !== 'solved') {
+              map.set(nid, {
+                ...existing,
+                status: 'solved',
+                lastSolvedAt: item.solvedAt || existing.lastSolvedAt || now,
+                updatedAt: now,
+              });
+            }
+          } else {
+            map.set(
+              nid,
+              buildRecord(item, 'solved', null, '', now - idx, item.solvedAt),
+            );
+          }
+        });
+        return Array.from(map.values()).sort((a, b) => b.addedAt - a.addedAt);
+      });
+
+      const total = added + updated;
+      showToast(
+        added > 0
+          ? `Imported ${added} problem${added === 1 ? '' : 's'}`
+          : `Marked ${total} as Done`,
+      );
+    },
+    [problems, showToast],
+  );
+
   const handleToggleTodoCheck = useCallback(
     (id: string, key: TodoCheckKey, fallback?: FetchedQuestion) => {
       const nid = normalizeQuestionId(id);
@@ -532,7 +641,7 @@ export default function App() {
           const nextChecks: TodoChecks = { ...EMPTY_CHECKS, [key]: true };
           return [
             {
-              ...buildRecord(fallback, 'attempted', null, '', now),
+              ...buildRecord(fallback, 'todo', null, '', now),
               inTodo: true,
               checks: nextChecks,
             },
@@ -543,29 +652,10 @@ export default function App() {
           if (p.id !== nid) return p;
           const currentChecks: TodoChecks = p.checks ?? { ...EMPTY_CHECKS };
           const nextChecks: TodoChecks = { ...currentChecks, [key]: !currentChecks[key] };
-          const checkedCount = TODO_COLUMNS.reduce(
-            (sum, col) => sum + (nextChecks[col.key] ? 1 : 0),
-            0,
-          );
-
-          let nextStatus: ProblemStatus = p.status;
-          let lastSolvedAt = p.lastSolvedAt;
-
-          if (checkedCount === TODO_COLUMNS.length) {
-            nextStatus = 'solved';
-            lastSolvedAt = now;
-          } else if (checkedCount > 0 && p.status === 'todo') {
-            nextStatus = 'attempted';
-          } else if (checkedCount < TODO_COLUMNS.length && p.status === 'solved' && p.inTodo) {
-            nextStatus = checkedCount > 0 ? 'attempted' : 'todo';
-          }
-
           return {
             ...p,
             inTodo: true,
             checks: nextChecks,
-            status: nextStatus,
-            lastSolvedAt,
             updatedAt: now,
           };
         });
@@ -578,54 +668,26 @@ export default function App() {
     (ids: string[]) => {
       if (ids.length === 0) return;
       const idSet = new Set(ids);
-      setProblems((prev) => {
-        const next: ProblemRecord[] = [];
-        for (const p of prev) {
-          if (!idSet.has(p.id)) {
-            next.push(p);
-            continue;
-          }
-          // If it's strictly an untouched To Do entry, remove it completely;
-          // otherwise keep Tracker progress/notes and only clear the To Do flag.
-          if (p.status === 'todo' && !p.notes.trim() && p.confidence === null) {
-            continue;
-          }
-          next.push({
-            ...p,
-            inTodo: false,
-            checks: undefined,
-            updatedAt: Date.now(),
-          });
-        }
-        return next;
-      });
-      setExpandedId((curr) => (curr && idSet.has(curr) ? null : curr));
-      showToast(ids.length === 1 ? `Removed #${ids[0]}` : `Removed ${ids.length} items`);
+      const now = Date.now();
+      setProblems((prev) =>
+        prev.map((p) =>
+          idSet.has(p.id)
+            ? { ...p, inTodo: false, checks: undefined, updatedAt: now }
+            : p,
+        ),
+      );
+      showToast(ids.length === 1 ? `Removed #${ids[0]} from To Do` : `Removed ${ids.length} from To Do`);
     },
     [showToast],
   );
 
   const handleClearAllTodo = useCallback(() => {
     const now = Date.now();
-    setProblems((prev) => {
-      const next: ProblemRecord[] = [];
-      for (const p of prev) {
-        if (!isInTodo(p)) {
-          next.push(p);
-          continue;
-        }
-        if (p.status === 'todo' && !p.notes.trim() && p.confidence === null) {
-          continue;
-        }
-        next.push({
-          ...p,
-          inTodo: false,
-          checks: undefined,
-          updatedAt: now,
-        });
-      }
-      return next;
-    });
+    setProblems((prev) =>
+      prev.map((p) =>
+        isInTodo(p) ? { ...p, inTodo: false, checks: undefined, updatedAt: now } : p,
+      ),
+    );
     showToast('Cleared To Do list');
   }, [showToast]);
 
@@ -1029,7 +1091,10 @@ export default function App() {
               selectedTags={selectedTags}
               onToggleTag={handleToggleTag}
               onUpdateNotes={handleUpdateNotes}
-              onOpenInspector={setInspectorId}
+              onOpenInspector={(id) => {
+                setInspectorFallback(undefined);
+                setInspectorId(id);
+              }}
               onUpdateStatus={handleUpdateStatus}
               onSendToTodo={handleSendToTodo}
               onRefreshProblem={handleRefreshProblem}
@@ -1058,6 +1123,13 @@ export default function App() {
         {activeTab === 'month' && (
           <LastMonthTab
             username={username}
+            trackedProblems={problems}
+            onImportProblems={handleImportFromHistory}
+            onOpenInspector={(q) => {
+              setInspectorFallback(q);
+              setInspectorId(normalizeQuestionId(q.id));
+            }}
+            onSendToTodo={handleSendHistoryToTodo}
             onUsernameResolved={(next) => {
               void handleConnectProfile(next);
             }}
@@ -1083,8 +1155,11 @@ export default function App() {
       <ProblemInspectorModal
         activeId={inspectorId}
         problem={inspectedProblem}
-        fetched={inspectedProblem}
-        onClose={() => setInspectorId(null)}
+        fetched={inspectedProblem ?? inspectorFallback}
+        onClose={() => {
+          setInspectorId(null);
+          setInspectorFallback(undefined);
+        }}
         onSetStatus={handleSetProblemStatus}
         onSetConfidence={handleUpdateConfidence}
         onUpdateNotes={handleUpdateNotes}

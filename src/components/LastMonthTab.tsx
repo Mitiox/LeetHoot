@@ -1,9 +1,21 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
-import { ExternalLink, KeyRound, Loader2, RefreshCw } from 'lucide-react';
+import {
+  Check,
+  Download,
+  ExternalLink,
+  KeyRound,
+  ListPlus,
+  Loader2,
+  Plus,
+  RefreshCw,
+  SlidersHorizontal,
+} from 'lucide-react';
 import { fetchLastMonthSolved } from '../lib/api';
 import { getDayKey } from '../lib/dates';
+import { normalizeQuestionId } from '../lib/ids';
 import { loadAcHistory, mergeAcHistory } from '../lib/storage';
-import type { LastMonthQuestion } from '../types';
+import type { LastMonthQuestion, ProblemRecord } from '../types';
+import { isInTodo } from './TodoTab';
 import { TopicFilter } from './TopicFilter';
 import { DIFF_COLOR } from './ui';
 
@@ -22,10 +34,21 @@ function formatDayHeading(timestamp: number): string {
 
 interface LastMonthTabProps {
   username: string;
+  trackedProblems: ProblemRecord[];
+  onImportProblems: (items: LastMonthQuestion[]) => void;
+  onOpenInspector: (question: LastMonthQuestion) => void;
+  onSendToTodo: (question: LastMonthQuestion) => void;
   onUsernameResolved: (username: string) => void;
 }
 
-export function LastMonthTab({ username, onUsernameResolved }: LastMonthTabProps) {
+export function LastMonthTab({
+  username,
+  trackedProblems,
+  onImportProblems,
+  onOpenInspector,
+  onSendToTodo,
+  onUsernameResolved,
+}: LastMonthTabProps) {
   const [questions, setQuestions] = useState<LastMonthQuestion[]>(() =>
     username ? loadAcHistory(username) : [],
   );
@@ -101,6 +124,22 @@ export function LastMonthTab({ username, onUsernameResolved }: LastMonthTabProps
       selectedTags.every((slug) => q.topicTags.some((t) => t.slug === slug)),
     );
   }, [questions, selectedTags]);
+
+  const { trackedSolvedIds, trackedTodoIds } = useMemo(() => {
+    const solvedSet = new Set<string>();
+    const todoSet = new Set<string>();
+    for (const p of trackedProblems) {
+      const nid = normalizeQuestionId(p.id);
+      if (p.status === 'solved') solvedSet.add(nid);
+      if (isInTodo(p)) todoSet.add(nid);
+    }
+    return { trackedSolvedIds: solvedSet, trackedTodoIds: todoSet };
+  }, [trackedProblems]);
+
+  const unimportedFiltered = useMemo(
+    () => filtered.filter((q) => !trackedSolvedIds.has(normalizeQuestionId(q.id))),
+    [filtered, trackedSolvedIds],
+  );
 
   const dayGroups = useMemo(() => {
     const groups: Array<{ key: string; label: string; items: LastMonthQuestion[] }> = [];
@@ -197,6 +236,19 @@ export function LastMonthTab({ username, onUsernameResolved }: LastMonthTabProps
         </div>
 
         <div className="flex items-center gap-2">
+          {unimportedFiltered.length > 0 && (
+            <button
+              type="button"
+              onClick={() => onImportProblems(unimportedFiltered)}
+              className="neo-btn h-8 px-3 rounded-full text-[11px] font-medium inline-flex items-center gap-1.5"
+              style={{ color: 'var(--neo-accent)' }}
+              title="Import all visible unsolved/untracked problems into Tracker as Done"
+            >
+              <Download className="w-3 h-3" />
+              Import ({unimportedFiltered.length})
+            </button>
+          )}
+
           <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full neo-inset-sm">
             <button
               type="button"
@@ -317,9 +369,20 @@ export function LastMonthTab({ username, onUsernameResolved }: LastMonthTabProps
                 <span className="font-mono text-neo-muted tabular-nums">{group.items.length}</span>
               </div>
               <div className="divide-y divide-[var(--neo-divider)]">
-                {group.items.map((q) => (
-                  <HistoryRow key={q.id} question={q} />
-                ))}
+                {group.items.map((q) => {
+                  const nid = normalizeQuestionId(q.id);
+                  return (
+                    <HistoryRow
+                      key={q.id}
+                      question={q}
+                      imported={trackedSolvedIds.has(nid)}
+                      inTodo={trackedTodoIds.has(nid)}
+                      onImport={() => onImportProblems([q])}
+                      onOpenInspector={() => onOpenInspector(q)}
+                      onSendToTodo={() => onSendToTodo(q)}
+                    />
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -333,9 +396,21 @@ export function LastMonthTab({ username, onUsernameResolved }: LastMonthTabProps
                 <span className="font-mono text-neo-muted tabular-nums">{group.items.length}</span>
               </div>
               <div className="divide-y divide-[var(--neo-divider)]">
-                {group.items.map((q) => (
-                  <HistoryRow key={`${group.slug}-${q.id}`} question={q} showDate />
-                ))}
+                {group.items.map((q) => {
+                  const nid = normalizeQuestionId(q.id);
+                  return (
+                    <HistoryRow
+                      key={`${group.slug}-${q.id}`}
+                      question={q}
+                      showDate
+                      imported={trackedSolvedIds.has(nid)}
+                      inTodo={trackedTodoIds.has(nid)}
+                      onImport={() => onImportProblems([q])}
+                      onOpenInspector={() => onOpenInspector(q)}
+                      onSendToTodo={() => onSendToTodo(q)}
+                    />
+                  );
+                })}
               </div>
             </div>
           ))}
@@ -348,10 +423,20 @@ export function LastMonthTab({ username, onUsernameResolved }: LastMonthTabProps
 function HistoryRow({
   question,
   showDate = false,
+  imported,
+  inTodo,
+  onImport,
+  onOpenInspector,
+  onSendToTodo,
 }: {
   key?: string;
   question: LastMonthQuestion;
   showDate?: boolean;
+  imported: boolean;
+  inTodo: boolean;
+  onImport: () => void;
+  onOpenInspector: () => void;
+  onSendToTodo: () => void;
 }) {
   const timeLabel = showDate
     ? new Date(question.solvedAt).toLocaleDateString(undefined, { month: 'short', day: 'numeric' })
@@ -361,7 +446,7 @@ function HistoryRow({
       });
 
   return (
-    <div className="px-4 sm:px-5 py-3 flex items-start justify-between gap-3">
+    <div className="group px-4 sm:px-5 py-3 flex items-start justify-between gap-3">
       <div className="min-w-0 space-y-1">
         <div className="flex items-baseline gap-2 min-w-0">
           <span className="font-mono text-xs text-neo-muted tabular-nums shrink-0">
@@ -388,7 +473,28 @@ function HistoryRow({
         )}
       </div>
 
-      <div className="flex items-center gap-2.5 shrink-0 pt-0.5">
+      <div className="flex items-center gap-2 shrink-0 pt-0.5">
+        <div className="flex items-center gap-1.5 opacity-0 group-hover:opacity-100 focus-within:opacity-100 transition-opacity duration-150">
+          <button
+            type="button"
+            onClick={onOpenInspector}
+            className="p-0.5 text-neo-muted hover:text-neo-primary cursor-pointer transition-colors"
+            title="Edit status, To Do & confidence"
+            aria-label={`Open details for #${question.id}`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onSendToTodo}
+            className="p-0.5 cursor-pointer transition-transform active:scale-90 hover:opacity-80"
+            style={{ color: inTodo ? 'var(--diff-easy)' : 'var(--neo-text-muted)' }}
+            title={inTodo ? 'In To Do' : 'Export to To Do'}
+            aria-label={inTodo ? `#${question.id} is in To Do` : `Export #${question.id} to To Do`}
+          >
+            {inTodo ? <Check className="w-3.5 h-3.5" strokeWidth={2.5} /> : <ListPlus className="w-3.5 h-3.5" />}
+          </button>
+        </div>
         <span
           className="text-[11px] font-medium"
           style={{ color: DIFF_COLOR[question.difficulty] }}
@@ -398,6 +504,17 @@ function HistoryRow({
         <span className="font-mono text-[10px] text-neo-muted tabular-nums w-14 text-right">
           {timeLabel}
         </span>
+        <button
+          type="button"
+          onClick={onImport}
+          disabled={imported}
+          className="w-6 h-6 rounded-full flex items-center justify-center transition-all cursor-pointer disabled:cursor-default hover:opacity-80"
+          style={{ color: imported ? 'var(--diff-easy)' : 'var(--neo-text-muted)' }}
+          title={imported ? 'Already in Tracker (Done)' : 'Import to Tracker as Done'}
+          aria-label={imported ? `#${question.id} already in Tracker` : `Import #${question.id} to Tracker`}
+        >
+          {imported ? <Check className="w-3.5 h-3.5" strokeWidth={2.5} /> : <Plus className="w-3.5 h-3.5" />}
+        </button>
       </div>
     </div>
   );

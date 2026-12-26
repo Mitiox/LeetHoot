@@ -26,7 +26,7 @@ import type {
   TodoCheckKey,
 } from '../types';
 import { ProblemInspectorModal } from './ProblemInspectorModal';
-import { isInTodo, TODO_COLUMNS } from './TodoTab';
+import { isInTodo } from './TodoTab';
 import { TopicFilter } from './TopicFilter';
 
 type GridMode = 'status' | 'todo' | 'confidence' | 'difficulty';
@@ -39,7 +39,7 @@ const MODE_OPTIONS: Array<{ key: GridMode; label: string }> = [
 ];
 
 const TODO_TILE_META = [
-  { key: '1', label: 'Learn', bg: 'rgba(91, 124, 250, 0.30)', fg: 'var(--neo-text)' },
+  { key: '1', label: 'Solved', bg: 'rgba(91, 124, 250, 0.30)', fg: 'var(--neo-text)' },
   { key: '2', label: 'Practice', bg: 'rgba(91, 124, 250, 0.56)', fg: '#ffffff' },
   { key: '3', label: 'Optimal', bg: 'rgba(76, 110, 245, 0.86)', fg: '#ffffff' },
   { key: '4', label: 'Revision', bg: '#22a06b', fg: '#ffffff' },
@@ -48,7 +48,6 @@ const TODO_TILE_META = [
 const STATUS_TILE_COLORS = {
   solved: { bg: '#22a06b', fg: '#ffffff', label: 'Done' },
   attempted: { bg: '#f0a22e', fg: '#211805', label: 'Attempted' },
-  todo: { bg: 'rgba(91, 124, 250, 0.25)', fg: 'var(--neo-text)', label: 'Not Done' },
 } as const;
 
 const MIN_PAGE_SIZE = 50;
@@ -375,10 +374,17 @@ export function ProblemGridTab({
       else confCounts.unrated++;
 
       const inTodoList = record ? isInTodo(record) : false;
-      const checkedSteps = record?.checks
-        ? TODO_COLUMNS.reduce((sum, col) => sum + (record.checks![col.key] ? 1 : 0), 0)
-        : 0;
-      const todoCat = checkedSteps > 0 ? String(checkedSteps) : 'none';
+      // Pick the highest checked stage in order: Revision > Optimal > Practice > Solved
+      const checks = record?.checks;
+      const todoCat = checks?.revised
+        ? '4'
+        : checks?.optimal
+          ? '3'
+          : checks?.practiced
+            ? '2'
+            : checks?.learned
+              ? '1'
+              : 'none';
       todoCounts[todoCat]++;
 
       const diff = cat?.difficulty || record?.difficulty;
@@ -393,13 +399,13 @@ export function ProblemGridTab({
 
       if (mode === 'status') {
         categoryKey = statusCat;
-        if (statusCat === 'untracked') {
-          titleSuffix = 'Not started';
-        } else {
+        if (statusCat === 'solved' || statusCat === 'attempted') {
           const style = STATUS_TILE_COLORS[statusCat];
           bg = style.bg;
           fg = style.fg;
           titleSuffix = style.label;
+        } else {
+          titleSuffix = statusCat === 'todo' ? 'Not Done' : 'Not started';
         }
       } else if (mode === 'todo') {
         categoryKey = todoCat;
@@ -878,7 +884,7 @@ export function ProblemGridTab({
       <div className="flex flex-wrap items-center justify-between gap-2 px-1 text-[11px] text-neo-muted">
         {mode === 'status' && (
           <div className="flex flex-wrap items-center gap-1.5">
-            {(['solved', 'attempted', 'todo'] as const).map((key) => {
+            {(['solved', 'attempted'] as const).map((key) => {
               const count = pageStats[key];
               const meta = STATUS_TILE_COLORS[key];
               return (
@@ -893,6 +899,14 @@ export function ProblemGridTab({
                 </button>
               );
             })}
+            <button
+              type="button"
+              onClick={() => toggleLegendFilter('todo')}
+              className={legendChipClass(legendFilter === 'todo')}
+            >
+              <span className="w-2.5 h-2.5 rounded neo-inset-sm" />
+              Not Done ({pageStats.todo})
+            </button>
           </div>
         )}
 
