@@ -1,0 +1,32 @@
+appId: com.leethoot.app
+productName: "LeetHoot"
+copyright: "Copyright © 2026 LeetHoot Contributors"
+
+directories:
+  output: release
+  buildResources: public
+
+files:
+  - electron/**/*
+  - dist/**/*
+  - package.json
+
+win:
+  icon: public/favicon.ico
+  target:
+    - target: nsis
+      arch:
+        - x64
+    - target: portable
+      arch:
+        - x64
+
+nsis:
+  oneClick: false
+  allowToChangeInstallationDirectory: true
+  installerIcon: public/favicon.ico
+  uninstallerIcon: public/favicon.ico
+  shortcutName: "LeetHoot"
+
+portable:
+  artifactName: "LeetHoot-${version}-Portable.exe"
