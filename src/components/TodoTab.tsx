@@ -6,10 +6,11 @@ import {
   type FormEvent,
   type PointerEvent as ReactPointerEvent,
 } from 'react';
-import { Check, ExternalLink, Hash, Loader2, Plus, Trash2, X } from 'lucide-react';
+import { Check, ExternalLink, Hash, Loader2, Plus, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
 import { fetchQuestionByNumber } from '../lib/api';
 import { parseQuestionIdInput } from '../lib/ids';
+import { isEditableTarget } from '../lib/keyboard';
 import type { FetchedQuestion, ProblemRecord, TodoCheckKey, TodoChecks } from '../types';
 import { DIFF_COLOR } from './ui';
 
@@ -50,6 +51,7 @@ interface TodoTabProps {
   problems: ProblemRecord[];
   onAddTodoProblems: (questions: FetchedQuestion[]) => void;
   onToggleCheck: (id: string, key: TodoCheckKey) => void;
+  onOpenInspector: (id: string) => void;
   onRemoveFromTodo: (ids: string[]) => void;
   onClearAllTodo: () => void;
   showToast: (message: string) => void;
@@ -59,6 +61,7 @@ export function TodoTab({
   problems,
   onAddTodoProblems,
   onToggleCheck,
+  onOpenInspector,
   onRemoveFromTodo,
   onClearAllTodo,
   showToast,
@@ -104,6 +107,19 @@ export function TodoTab({
       if (e.key === 'Escape') {
         setSelecting(false);
         setSelectedIds(new Set());
+        return;
+      }
+      if (isEditableTarget(e.target)) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.size > 0) {
+        e.preventDefault();
+        onRemoveFromTodo(Array.from<string>(selectedIds));
+        setSelecting(false);
+        setSelectedIds(new Set());
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && filteredItems.length > 0) {
+        e.preventDefault();
+        setSelectedIds(new Set(filteredItems.map((p) => p.id)));
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -112,7 +128,7 @@ export function TodoTab({
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [selecting]);
+  }, [selecting, selectedIds, filteredItems, onRemoveFromTodo]);
 
   useEffect(() => {
     setSelectedIds((prev) => {
@@ -319,6 +335,7 @@ export function TodoTab({
                         exitSelectMode();
                       }}
                       className="neo-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-neo-secondary hover:text-neo-primary inline-flex items-center gap-1"
+                      title="Delete selected (Del)"
                     >
                       <Trash2 className="w-3 h-3" />
                       ({selectedIds.size})
@@ -407,7 +424,7 @@ export function TodoTab({
                   ))}
                 </div>
 
-                <span className="w-6 shrink-0" />
+                <span className="hidden sm:block w-14 shrink-0" />
               </div>
 
               <div className="divide-y divide-[var(--neo-divider)]">
@@ -419,6 +436,7 @@ export function TodoTab({
                       selecting={selecting}
                       selected={selectedIds.has(item.id)}
                       onToggleCheck={onToggleCheck}
+                      onOpenInspector={() => onOpenInspector(item.id)}
                       onRemove={() => onRemoveFromTodo([item.id])}
                       onToggleSelect={() => toggleSelect(item.id)}
                       onEnterSelect={() => {
@@ -447,6 +465,7 @@ interface TodoRowProps {
   selecting: boolean;
   selected: boolean;
   onToggleCheck: (id: string, key: TodoCheckKey) => void;
+  onOpenInspector: () => void;
   onRemove: () => void;
   onToggleSelect: () => void;
   onEnterSelect: () => void;
@@ -457,6 +476,7 @@ function TodoRow({
   selecting,
   selected,
   onToggleCheck,
+  onOpenInspector,
   onRemove,
   onToggleSelect,
   onEnterSelect,
@@ -605,14 +625,25 @@ function TodoRow({
           </div>
         </div>
 
-        <button
-          type="button"
-          onClick={onRemove}
-          className="sm:hidden text-neo-muted hover:text-neo-primary p-1 cursor-pointer shrink-0"
-          aria-label={`Remove #${item.id} from To Do`}
-        >
-          <X className="w-3.5 h-3.5" />
-        </button>
+        <div className="sm:hidden flex items-center gap-1 shrink-0">
+          <button
+            type="button"
+            onClick={onOpenInspector}
+            className="text-neo-muted hover:text-neo-primary p-1 cursor-pointer"
+            title="Edit status, To Do & confidence"
+            aria-label={`Open details for #${item.id}`}
+          >
+            <SlidersHorizontal className="w-3.5 h-3.5" />
+          </button>
+          <button
+            type="button"
+            onClick={onRemove}
+            className="text-neo-muted hover:text-neo-primary p-1 cursor-pointer"
+            aria-label={`Remove #${item.id} from To Do`}
+          >
+            <X className="w-3.5 h-3.5" />
+          </button>
+        </div>
       </div>
 
       <div className="grid grid-cols-4 gap-2 sm:w-[256px] shrink-0">
@@ -644,15 +675,26 @@ function TodoRow({
         })}
       </div>
 
-      <button
-        type="button"
-        onClick={onRemove}
-        className="hidden sm:flex w-6 h-6 items-center justify-center text-neo-muted hover:text-neo-primary cursor-pointer shrink-0"
-        title="Remove from To Do"
-        aria-label={`Remove #${item.id} from To Do`}
-      >
-        <X className="w-3.5 h-3.5" />
-      </button>
+      <div className="hidden sm:flex items-center justify-end gap-1 w-14 shrink-0">
+        <button
+          type="button"
+          onClick={onOpenInspector}
+          className="w-6 h-6 flex items-center justify-center text-neo-muted hover:text-neo-primary cursor-pointer"
+          title="Edit status, To Do & confidence"
+          aria-label={`Open details for #${item.id}`}
+        >
+          <SlidersHorizontal className="w-3.5 h-3.5" />
+        </button>
+        <button
+          type="button"
+          onClick={onRemove}
+          className="w-6 h-6 flex items-center justify-center text-neo-muted hover:text-neo-primary cursor-pointer"
+          title="Remove from To Do"
+          aria-label={`Remove #${item.id} from To Do`}
+        >
+          <X className="w-3.5 h-3.5" />
+        </button>
+      </div>
     </motion.div>
   );
 }

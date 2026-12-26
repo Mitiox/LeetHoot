@@ -7,7 +7,7 @@ import { ProblemGridTab } from './components/ProblemGridTab';
 import { ProblemInspectorModal } from './components/ProblemInspectorModal';
 import { ProfileModal } from './components/ProfileModal';
 import { ProfileSummary } from './components/ProfileSummary';
-import { QuestionList, type TrackerFilter } from './components/QuestionList';
+import { QuestionList, type TrackerFilter, type TrackerSort } from './components/QuestionList';
 import { QuestionLookup } from './components/QuestionLookup';
 import { StatsTab } from './components/StatsTab';
 import { EMPTY_CHECKS, isInTodo, TODO_COLUMNS, TodoTab } from './components/TodoTab';
@@ -19,6 +19,7 @@ import {
 } from './lib/api';
 import { DAY_MS } from './lib/dates';
 import { normalizeQuestionId } from './lib/ids';
+import { isEditableTarget } from './lib/keyboard';
 import {
   loadBackupSnoozedAt,
   loadGoals,
@@ -103,7 +104,28 @@ function buildRecord(
 
 export default function App() {
   const [theme, setTheme] = useState<'light' | 'dark'>(loadTheme);
-  const [problems, setProblems] = useState<ProblemRecord[]>(loadProblems);
+  const [problems, setProblemsRaw] = useState<ProblemRecord[]>(loadProblems);
+  const problemsRef = useRef<ProblemRecord[]>(problems);
+  problemsRef.current = problems;
+  const pastRef = useRef<ProblemRecord[][]>([]);
+  const futureRef = useRef<ProblemRecord[][]>([]);
+  const MAX_HISTORY = 30;
+
+  const setProblems = useCallback(
+    (nextOrUpdater: ProblemRecord[] | ((prev: ProblemRecord[]) => ProblemRecord[])) => {
+      const prev = problemsRef.current;
+      const next =
+        typeof nextOrUpdater === 'function' ? nextOrUpdater(prev) : nextOrUpdater;
+      if (next === prev) return;
+      pastRef.current.push(prev);
+      if (pastRef.current.length > MAX_HISTORY) pastRef.current.shift();
+      futureRef.current = [];
+      problemsRef.current = next;
+      setProblemsRaw(next);
+    },
+    [],
+  );
+
   const [username, setUsername] = useState<string>(loadUsername);
   const [profile, setProfile] = useState<LeetCodeProfile | null>(loadProfile);
   const [profileLoading, setProfileLoading] = useState(false);
@@ -114,10 +136,12 @@ export default function App() {
   const [activeTab, setActiveTabState] = useState<AppTab>(parseHashTab);
   const [searchQuery, setSearchQuery] = useState('');
   const [filter, setFilter] = useState<TrackerFilter>('all');
+  const [sortBy, setSortBy] = useState<TrackerSort>('newest');
   const [selectedTags, setSelectedTags] = useState<string[]>([]);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [inspectorId, setInspectorId] = useState<string | null>(null);
   const [inspectorFallback, setInspectorFallback] = useState<FetchedQuestion | undefined>(undefined);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [lastBackupAt, setLastBackupAt] = useState<number | null>(loadLastBackupAt);
   const [backupSnoozedAt, setBackupSnoozedAt] = useState<number | null>(loadBackupSnoozedAt);
   const [toast, setToast] = useState<string | null>(null);
@@ -934,6 +958,32 @@ export default function App() {
     [setActiveTab],
   );
 
+  const handleUndo = useCallback(() => {
+    const prev = pastRef.current.pop();
+    if (!prev) {
+      showToast('Nothing to undo');
+      return;
+    }
+    futureRef.current.push(problemsRef.current);
+    if (futureRef.current.length > MAX_HISTORY) futureRef.current.shift();
+    problemsRef.current = prev;
+    setProblemsRaw(prev);
+    showToast('Undid last change');
+  }, [showToast]);
+
+  const handleRedo = useCallback(() => {
+    const next = futureRef.current.pop();
+    if (!next) {
+      showToast('Nothing to redo');
+      return;
+    }
+    pastRef.current.push(problemsRef.current);
+    if (pastRef.current.length > MAX_HISTORY) pastRef.current.shift();
+    problemsRef.current = next;
+    setProblemsRaw(next);
+    showToast('Redid change');
+  }, [showToast]);
+
   const filteredProblems = useMemo(() => {
     const q = searchQuery.trim().toLowerCase();
     const list = problems.filter((item) => {
@@ -961,6 +1011,17 @@ export default function App() {
       return true;
     });
 
+    if (sortBy === 'id') {
+      return list.sort((a, b) => Number(a.id) - Number(b.id));
+    }
+
+    if (sortBy === 'difficulty') {
+      const rank: Record<ProblemRecord['difficulty'], number> = { Easy: 0, Medium: 1, Hard: 2 };
+      return list.sort(
+        (a, b) => rank[a.difficulty] - rank[b.difficulty] || Number(a.id) - Number(b.id),
+      );
+    }
+
     // Keep unsolved (todo / attempted) above solved so newly completed rows smoothly drop down
     return list.sort((a, b) => {
       const aDone = a.status === 'solved' ? 1 : 0;
@@ -968,7 +1029,54 @@ export default function App() {
       if (aDone !== bDone) return aDone - bDone;
       return b.addedAt - a.addedAt;
     });
-  }, [problems, searchQuery, filter, selectedTags]);
+  }, [problems, searchQuery, filter, selectedTags, sortBy]);
+
+  const refreshRef = useRef<() => void>(() => {});
+  refreshRef.current = () => {
+    void handleTrackerRefresh();
+  };
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && shortcutsOpen) {
+        setShortcutsOpen(false);
+        return;
+      }
+      if (isEditableTarget(e.target)) return;
+      if ((e.ctrlKey || e.metaKey) && !e.altKey) {
+        const key = e.key.toLowerCase();
+        if (key === 'z') {
+          e.preventDefault();
+          handleUndo();
+          return;
+        }
+        if (key === 'y') {
+          e.preventDefault();
+          handleRedo();
+          return;
+        }
+        return;
+      }
+      if (e.altKey) return;
+      if (profileModalOpen || inspectorId !== null || shortcutsOpen) return;
+
+      if (e.key === '1') setActiveTab('tracker');
+      else if (e.key === '2') setActiveTab('todo');
+      else if (e.key === '3') setActiveTab('month');
+      else if (e.key === '4') setActiveTab('grid');
+      else if (e.key.toLowerCase() === 's') {
+        setActiveTab(activeTab === 'stats' ? 'tracker' : 'stats');
+      } else if (e.key.toLowerCase() === 't') {
+        setTheme((prev) => (prev === 'dark' ? 'light' : 'dark'));
+      } else if (e.key.toLowerCase() === 'r') {
+        refreshRef.current();
+      } else if (e.key === '?') {
+        setShortcutsOpen(true);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [activeTab, profileModalOpen, inspectorId, shortcutsOpen, setActiveTab, handleUndo, handleRedo]);
 
   const inspectedProblem = inspectorId ? problemMap.get(inspectorId) : undefined;
   const hasBackupData = problems.length > 0 || Boolean(username);
@@ -1088,6 +1196,8 @@ export default function App() {
               onSearchChange={setSearchQuery}
               filter={filter}
               onFilterChange={setFilter}
+              sortBy={sortBy}
+              onSortChange={setSortBy}
               selectedTags={selectedTags}
               onToggleTag={handleToggleTag}
               onUpdateNotes={handleUpdateNotes}
@@ -1114,6 +1224,10 @@ export default function App() {
             problems={problems}
             onAddTodoProblems={handleAddTodoProblems}
             onToggleCheck={handleToggleTodoCheck}
+            onOpenInspector={(id) => {
+              setInspectorFallback(undefined);
+              setInspectorId(id);
+            }}
             onRemoveFromTodo={handleRemoveFromTodo}
             onClearAllTodo={handleClearAllTodo}
             showToast={showToast}
@@ -1150,6 +1264,17 @@ export default function App() {
         {activeTab === 'stats' && (
           <StatsTab problems={problems} username={username} />
         )}
+
+        <footer className="pt-4 flex items-center justify-center">
+          <button
+            type="button"
+            onClick={() => setShortcutsOpen(true)}
+            className="text-[11px] text-neo-muted hover:text-neo-primary cursor-pointer inline-flex items-center gap-1.5 transition-colors"
+          >
+            <span>Shortcuts</span>
+            <span className="font-mono text-[10px]">?</span>
+          </button>
+        </footer>
       </div>
 
       <ProblemInspectorModal
@@ -1183,6 +1308,62 @@ export default function App() {
         onImportFile={handleImportFile}
         hasProblems={hasBackupData}
       />
+
+      <AnimatePresence>
+        {shortcutsOpen && (
+          <motion.div
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            transition={{ duration: 0.14 }}
+            className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/25 backdrop-blur-[2px]"
+            onClick={() => setShortcutsOpen(false)}
+          >
+            <motion.div
+              initial={{ opacity: 0, scale: 0.96, y: 8 }}
+              animate={{ opacity: 1, scale: 1, y: 0 }}
+              exit={{ opacity: 0, scale: 0.96, y: 8 }}
+              transition={{ duration: 0.16, ease: [0.22, 1, 0.36, 1] }}
+              className="neo-card w-full max-w-xs rounded-3xl p-6 space-y-4"
+              onClick={(e) => e.stopPropagation()}
+            >
+              <div className="flex items-center justify-between">
+                <h2 className="text-sm font-semibold text-neo-primary">Keyboard Shortcuts</h2>
+                <button
+                  type="button"
+                  onClick={() => setShortcutsOpen(false)}
+                  className="neo-btn w-7 h-7 rounded-full flex items-center justify-center text-neo-muted hover:text-neo-primary"
+                  aria-label="Close"
+                >
+                  <X className="w-3.5 h-3.5" />
+                </button>
+              </div>
+              <div className="space-y-2 text-xs">
+                {[
+                  ['1 – 4', 'Switch tabs'],
+                  ['S', 'Toggle Stats'],
+                  ['/', 'Focus Fetch input'],
+                  ['R', 'Sync from LeetCode'],
+                  ['T', 'Toggle theme'],
+                  ['Ctrl+Z', 'Undo last change'],
+                  ['Ctrl+Y', 'Redo change'],
+                  ['Del', 'Delete selected items'],
+                  ['Ctrl+A', 'Select all (in select mode)'],
+                  ['Esc', 'Cancel select / close modal'],
+                  ['?', 'Show shortcuts'],
+                ].map(([keys, desc]) => (
+                  <div key={keys} className="flex items-center justify-between gap-3">
+                    <span className="text-neo-secondary">{desc}</span>
+                    <span className="font-mono text-[11px] font-medium text-neo-primary shrink-0">
+                      {keys}
+                    </span>
+                  </div>
+                ))}
+              </div>
+            </motion.div>
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <AnimatePresence>
         {toast && (

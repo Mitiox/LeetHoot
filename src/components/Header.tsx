@@ -62,7 +62,7 @@ export function Header({
               : 'neo-btn text-neo-secondary hover:text-neo-primary'
           }`}
           style={statsActive ? { color: 'var(--neo-accent)' } : undefined}
-          title={statsActive ? 'Back to Tracker' : 'Statistics'}
+          title={statsActive ? 'Back to Tracker (S)' : 'Statistics (S)'}
           aria-label="Statistics"
           aria-pressed={statsActive}
         >
@@ -73,7 +73,7 @@ export function Header({
           type="button"
           onClick={onToggleTheme}
           className="neo-btn w-9 h-9 rounded-full flex items-center justify-center text-neo-secondary hover:text-neo-primary"
-          title={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
+          title={theme === 'dark' ? 'Switch to light mode (T)' : 'Switch to dark mode (T)'}
           aria-label={theme === 'dark' ? 'Switch to light mode' : 'Switch to dark mode'}
         >
           {theme === 'dark' ? <Sun className="w-4 h-4" /> : <Moon className="w-4 h-4" />}

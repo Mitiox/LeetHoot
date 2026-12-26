@@ -3,6 +3,7 @@ import { Check, ExternalLink, Hash, Loader2, Plus, Search, X } from 'lucide-reac
 import { AnimatePresence, motion } from 'motion/react';
 import { fetchQuestionByNumber } from '../lib/api';
 import { parseQuestionIdInput } from '../lib/ids';
+import { isEditableTarget } from '../lib/keyboard';
 import type { FetchedQuestion, ProblemRecord } from '../types';
 import { DifficultyBadge } from './ui';
 
@@ -26,6 +27,16 @@ export function QuestionLookup({
   const inputRef = useRef<HTMLInputElement>(null);
   const lookupSeqRef = useRef(0);
   const addedTimerRef = useRef<number | null>(null);
+
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== '/' || e.ctrlKey || e.metaKey || e.altKey || isEditableTarget(e.target)) return;
+      e.preventDefault();
+      inputRef.current?.focus();
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, []);
 
   useEffect(() => {
     return () => {

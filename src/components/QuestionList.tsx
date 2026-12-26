@@ -12,12 +12,14 @@ import {
   X,
 } from 'lucide-react';
 import { AnimatePresence, motion } from 'motion/react';
+import { isEditableTarget } from '../lib/keyboard';
 import { CONFIDENCE_MAP } from '../lib/review';
 import type { ProblemRecord, ProblemStatus } from '../types';
 import { isInTodo } from './TodoTab';
 import { DIFF_COLOR, nextStatus, STATUS_META } from './ui';
 
 export type TrackerFilter = 'all' | ProblemStatus;
+export type TrackerSort = 'newest' | 'id' | 'difficulty';
 
 export interface QuestionListProps {
   problems: ProblemRecord[];
@@ -26,6 +28,8 @@ export interface QuestionListProps {
   onSearchChange: (value: string) => void;
   filter: TrackerFilter;
   onFilterChange: (filter: TrackerFilter) => void;
+  sortBy: TrackerSort;
+  onSortChange: (sort: TrackerSort) => void;
   selectedTags: string[];
   onToggleTag: (slug: string) => void;
   onUpdateNotes: (id: string, notes: string) => void;
@@ -52,6 +56,8 @@ export function QuestionList({
   onSearchChange,
   filter,
   onFilterChange,
+  sortBy,
+  onSortChange,
   selectedTags,
   onToggleTag,
   onUpdateNotes,
@@ -84,6 +90,19 @@ export function QuestionList({
       if (e.key === 'Escape') {
         setSelecting(false);
         setSelectedIds(new Set());
+        return;
+      }
+      if (isEditableTarget(e.target)) return;
+      if ((e.key === 'Delete' || e.key === 'Backspace') && selectedIds.size > 0) {
+        e.preventDefault();
+        onBatchDelete(Array.from<string>(selectedIds));
+        setSelecting(false);
+        setSelectedIds(new Set());
+        return;
+      }
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'a' && problems.length > 0) {
+        e.preventDefault();
+        setSelectedIds(new Set(problems.map((p) => p.id)));
       }
     };
     document.addEventListener('mousedown', handleOutside);
@@ -92,7 +111,7 @@ export function QuestionList({
       document.removeEventListener('mousedown', handleOutside);
       document.removeEventListener('keydown', handleKey);
     };
-  }, [selecting]);
+  }, [selecting, selectedIds, problems, onBatchDelete]);
 
   useEffect(() => {
     setSelectedIds((prev) => {
@@ -199,11 +218,22 @@ export function QuestionList({
           onClick={onSyncFromLeetCode}
           disabled={syncing}
           className="neo-btn w-9 h-9 rounded-full flex items-center justify-center text-neo-secondary hover:text-neo-primary shrink-0 disabled:opacity-60"
-          title="Refresh & import newly solved problems from LeetCode"
+          title="Refresh & import newly solved problems from LeetCode (R)"
           aria-label="Refresh from LeetCode"
         >
           <RefreshCw className={`w-3.5 h-3.5 ${syncing ? 'animate-spin' : ''}`} />
         </button>
+
+        <select
+          value={sortBy}
+          onChange={(e) => onSortChange(e.target.value as TrackerSort)}
+          aria-label="Sort problems"
+          className="neo-input h-9 px-3 rounded-full text-[11px] font-medium cursor-pointer shrink-0"
+        >
+          <option value="newest">Newest</option>
+          <option value="id"># Asc</option>
+          <option value="difficulty">Difficulty</option>
+        </select>
 
         {selecting ? (
           <div className="flex items-center gap-1 flex-wrap">
@@ -223,6 +253,7 @@ export function QuestionList({
                     exitSelectMode();
                   }}
                   className="neo-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-neo-secondary hover:text-neo-primary inline-flex items-center gap-1"
+                  title="Export selected to To Do"
                 >
                   <ListPlus className="w-3 h-3" />
                   To Do
@@ -234,6 +265,7 @@ export function QuestionList({
                     exitSelectMode();
                   }}
                   className="neo-btn px-2.5 py-1 rounded-full text-[11px] font-medium text-neo-secondary hover:text-neo-primary inline-flex items-center gap-1"
+                  title="Delete selected (Del)"
                 >
                   <Trash2 className="w-3 h-3" />
                   ({selectedIds.size})

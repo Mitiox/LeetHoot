@@ -1,4 +1,4 @@
-export type StudyListKey = 'blind75' | 'neetcode150' | 'grind75';
+export type StudyListKey = 'blind75' | 'neetcode150' | 'grind75' | 'striver';
 
 export interface StudyListDef {
   key: StudyListKey;
@@ -95,10 +95,63 @@ const GRIND_75 = [
   '127', '224', '1235', '23', '84',
 ];
 
+// Canonical Striver's SDE Sheet — LeetCode-mapped problems
+const STRIVER_SDE = [
+  // Arrays I
+  '73', '118', '31', '53', '75', '121',
+  // Arrays II
+  '48', '56', '88', '287',
+  // Arrays III
+  '74', '50', '169', '229', '62', '493',
+  // Arrays IV
+  '1', '18', '128', '3',
+  // Linked List I
+  '206', '876', '21', '19', '2', '237',
+  // Linked List II
+  '160', '141', '25', '234', '142',
+  // Linked List & Arrays
+  '61', '138', '15', '42', '26', '485',
+  // Greedy
+  '455',
+  // Recursion & Backtracking
+  '90', '39', '40', '131', '60', '46', '51', '37', '139',
+  // Binary Search
+  '540', '33', '4',
+  // Heaps
+  '215', '295', '347',
+  // Stack & Queue I
+  '232', '225', '20', '496',
+  // Stack & Queue II
+  '146', '460', '84', '239', '155', '994', '901', '277',
+  // Strings I
+  '151', '5', '13', '8', '14', '686',
+  // Strings II
+  '28', '38', '242', '165',
+  // Binary Tree I
+  '94', '144', '145', '987', '662',
+  // Binary Tree II
+  '102', '104', '543', '110', '236', '100', '103',
+  // Binary Tree III
+  '124', '105', '106', '101', '114',
+  // BST I
+  '116', '700', '108', '1008', '98', '235',
+  // BST II
+  '230', '653', '173', '1373', '297',
+  // Graphs I
+  '133', '207', '200', '785',
+  // Graphs II
+  '152', '300', '1143', '494', '72', '322', '416', '1547', '64', '312',
+  // Tries
+  '208', '421', '1707',
+  // Misc / Extra
+  '733', '703', '127', '1584',
+];
+
 export const STUDY_LISTS: StudyListDef[] = [
   { key: 'blind75', label: 'Blind 75', ids: new Set(BLIND_75) },
   { key: 'neetcode150', label: 'NeetCode 150', ids: new Set(NEETCODE_150) },
   { key: 'grind75', label: 'Grind 75', ids: new Set(GRIND_75) },
+  { key: 'striver', label: 'Striver SDE', ids: new Set(STRIVER_SDE) },
 ];
 
 export const STUDY_LIST_MAP = new Map<StudyListKey, StudyListDef>(

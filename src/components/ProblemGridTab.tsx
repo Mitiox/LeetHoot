@@ -639,15 +639,25 @@ export function ProblemGridTab({
   };
 
   const handlePickRandom = () => {
-    const pool = highlightedNums.length > 0 ? highlightedNums : numbers;
-    if (pool.length === 0) return;
+    const pool = hasAnyOverlay ? highlightedNums : numbers;
+    if (pool.length === 0) {
+      setJumpError('No problems match the active filter on this page.');
+      return;
+    }
 
-    const preferred = pool.filter((n) => {
-      const record = problemMap.get(String(n));
-      return !record || record.status !== 'solved' || record.confidence === 1;
-    });
+    setJumpError(null);
+    // When a specific legend chip is active (e.g. Done, Very Hard, Easy), pick uniformly from it
+    const candidates =
+      legendFilter !== null
+        ? pool
+        : (() => {
+            const preferred = pool.filter((n) => {
+              const record = problemMap.get(String(n));
+              return !record || record.status !== 'solved' || record.confidence === 1;
+            });
+            return preferred.length > 0 ? preferred : pool;
+          })();
 
-    const candidates = preferred.length > 0 ? preferred : pool;
     const pick = candidates[Math.floor(Math.random() * candidates.length)];
     jumpToProblem(String(pick), true);
   };
@@ -767,8 +777,13 @@ export function ProblemGridTab({
           <button
             type="button"
             onClick={handlePickRandom}
+            disabled={hasAnyOverlay && highlightedNums.length === 0}
             className="neo-btn h-8 px-3 rounded-full text-[11px] font-medium text-neo-secondary hover:text-neo-primary inline-flex items-center gap-1.5"
-            title="Pick a random unsolved or hard problem from this view"
+            title={
+              hasAnyOverlay
+                ? `Pick a random problem matching the active filter (${highlightedNums.length} on this page)`
+                : 'Pick a random unsolved or hard problem from this page'
+            }
           >
             <Shuffle className="w-3 h-3" />
             <span className="hidden sm:inline">Random</span>
