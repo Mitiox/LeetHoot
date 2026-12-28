@@ -8,7 +8,7 @@ A clean, minimalistic **neomorphic LeetCode companion** — available as a **Win
 
 1. Go to the repository's **Releases** page on GitHub.
 2. Download one of the Windows builds:
-   - **`LeetHoot-1.0.0-Portable.exe`** — no install needed; double-click to launch right away.
+   - **`LeetHoot.exe`** — no install needed; double-click to launch right away.
    - **`LeetHoot Setup 1.0.0.exe`** — standard installer with Desktop / Start Menu shortcuts.
 3. On first launch, if Windows SmartScreen shows *"Windows protected your PC"* (unsigned open-source build), click **More info → Run anyway**.
 

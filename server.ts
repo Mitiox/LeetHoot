@@ -898,13 +898,21 @@ export async function startServer(options?: { port?: number; host?: string }) {
     });
   }
 
-  return await new Promise<{ server: ReturnType<typeof app.listen>; port: number }>((resolve) => {
-    const server = app.listen(PORT, HOST, () => {
+  return await new Promise<{ server: ReturnType<typeof app.listen>; port: number }>((resolve, reject) => {
+    const server = app.listen(PORT, HOST);
+    const onError = (err: Error) => {
+      server.removeListener('listening', onListening);
+      reject(err);
+    };
+    const onListening = () => {
+      server.removeListener('error', onError);
       const addr = server.address();
       const boundPort = typeof addr === 'object' && addr ? addr.port : PORT;
       console.log(`LeetHoot running at http://${HOST === '0.0.0.0' ? 'localhost' : HOST}:${boundPort}`);
       resolve({ server, port: boundPort });
-    });
+    };
+    server.once('error', onError);
+    server.once('listening', onListening);
   });
 }
 

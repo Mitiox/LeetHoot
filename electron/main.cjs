@@ -17,9 +17,35 @@ if (!gotLock) {
     mainWindow.focus();
   });
 
+  // Fixed loopback port so Chromium localStorage stays on the same origin across restarts.
+  // Kept outside Windows's default dynamic ephemeral range (49152-65535).
+  const PREFERRED_PORTS = [41739, 41740, 41741, 0];
+
+  async function startEmbeddedServer(serverModule) {
+    let lastErr = null;
+    for (const candidatePort of PREFERRED_PORTS) {
+      try {
+        const result = await serverModule.startServer({ port: candidatePort, host: '127.0.0.1' });
+        if (candidatePort !== PREFERRED_PORTS[0]) {
+          console.warn(
+            `Preferred port ${PREFERRED_PORTS[0]} unavailable; running on http://127.0.0.1:${result.port}`,
+          );
+        }
+        return result;
+      } catch (err) {
+        lastErr = err;
+        if (err && err.code === 'EADDRINUSE') {
+          continue;
+        }
+        throw err;
+      }
+    }
+    throw lastErr;
+  }
+
   async function createWindow() {
     const serverModule = require(path.join(__dirname, '..', 'dist', 'server.cjs'));
-    const { server, port } = await serverModule.startServer({ port: 0, host: '127.0.0.1' });
+    const { server, port } = await startEmbeddedServer(serverModule);
     httpServer = server;
 
     const appUrl = `http://127.0.0.1:${port}`;
