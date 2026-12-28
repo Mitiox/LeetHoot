@@ -11,7 +11,14 @@ import {
   X,
 } from 'lucide-react';
 import { fetchSkillStats } from '../lib/api';
-import { DAY_MS, getDayKey, getStartOfWeek, THIRTY_DAYS_MS } from '../lib/dates';
+import {
+  DAY_MS,
+  getDayKey,
+  getStartOfWeek,
+  getStartOfWeekFromDayKey,
+  getUtcDayKey,
+  THIRTY_DAYS_MS,
+} from '../lib/dates';
 import { CONFIDENCE_META } from '../lib/review';
 import { loadAcHistory, loadGoals, saveGoals } from '../lib/storage';
 import type {
@@ -114,6 +121,9 @@ export function StatsTab({
 }: StatsTabProps) {
   const [goals, setGoals] = useState<GoalTargets>(loadGoals);
   const [trendMode, setTrendMode] = useState<'daily' | 'weekly'>('daily');
+  const [trendSource, setTrendSource] = useState<'leetcode' | 'tracker'>(() =>
+    username ? 'leetcode' : 'tracker',
+  );
   const [hoveredBar, setHoveredBar] = useState<number | null>(null);
 
   const [skills, setSkills] = useState<SkillStatsResponse | null>(null);
@@ -159,7 +169,10 @@ export function StatsTab({
     setSkills(null);
     setSkillsError(null);
     if (username) {
+      setTrendSource('leetcode');
       void loadSkills(false);
+    } else {
+      setTrendSource('tracker');
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [username]);
@@ -241,7 +254,8 @@ export function StatsTab({
     const calByDay = new Map<string, number>();
     if (skills?.dailySubmissions) {
       for (const [secStr, count] of Object.entries(skills.dailySubmissions)) {
-        const key = getDayKey(Number(secStr) * 1000);
+        // LeetCode submissionCalendar keys are UTC midnight timestamps
+        const key = getUtcDayKey(Number(secStr) * 1000);
         calByDay.set(key, (calByDay.get(key) ?? 0) + Number(count));
       }
     }
@@ -296,7 +310,8 @@ export function StatsTab({
     }
     if (skills?.dailySubmissions) {
       for (const [secStr, count] of Object.entries(skills.dailySubmissions)) {
-        const b = bucketMap.get(getStartOfWeek(Number(secStr) * 1000));
+        const dayKey = getUtcDayKey(Number(secStr) * 1000);
+        const b = bucketMap.get(getStartOfWeekFromDayKey(dayKey));
         if (b) b.subs += Number(count);
       }
     }
@@ -312,10 +327,8 @@ export function StatsTab({
     return max;
   }, [trendSeries]);
 
-  const hasLocalTrendData = useMemo(
-    () => trendSeries.some((b) => b.easy + b.medium + b.hard > 0),
-    [trendSeries],
-  );
+  const hasCalendarData = Boolean(skills?.dailySubmissions && Object.keys(skills.dailySubmissions).length > 0);
+  const useLeetCodeCalendar = trendSource === 'leetcode' && hasCalendarData;
 
   const maxSubsValue = useMemo(() => {
     let max = 1;
@@ -612,8 +625,8 @@ export function StatsTab({
             <h2 className="text-sm font-semibold text-neo-primary">
               {trendMode === 'daily' ? 'Daily Trend (30d)' : 'Weekly Trend (12w)'}
             </h2>
-            {!hasLocalTrendData && skills?.dailySubmissions && (
-              <span className="text-[10px] text-neo-muted">(LeetCode submissions)</span>
+            {useLeetCodeCalendar && (
+              <span className="text-[10px] text-neo-muted">(LeetCode activity)</span>
             )}
           </div>
 
@@ -621,7 +634,11 @@ export function StatsTab({
             {hovered ? (
               <span className="font-mono text-[11px] tabular-nums text-neo-secondary">
                 {hovered.label}:{' '}
-                {hasLocalTrendData ? (
+                {useLeetCodeCalendar ? (
+                  <span className="font-semibold text-neo-primary">
+                    {hovered.subs} {hovered.subs === 1 ? 'submission' : 'submissions'}
+                  </span>
+                ) : (
                   <>
                     <span className="font-semibold text-neo-primary">
                       {hovered.easy + hovered.medium + hovered.hard}
@@ -630,11 +647,9 @@ export function StatsTab({
                     <span style={{ color: '#eab308' }}>M{hovered.medium}</span>{' '}
                     <span style={{ color: '#d9485f' }}>H{hovered.hard}</span>)
                   </>
-                ) : (
-                  <span className="font-semibold text-neo-primary">{hovered.subs} subs</span>
                 )}
               </span>
-            ) : (
+            ) : !useLeetCodeCalendar ? (
               <div className="flex items-center gap-2.5 text-[10px] text-neo-muted">
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#22a06b' }} /> Easy
@@ -645,6 +660,35 @@ export function StatsTab({
                 <span className="inline-flex items-center gap-1">
                   <span className="w-2 h-2 rounded-sm" style={{ backgroundColor: '#d9485f' }} /> Hard
                 </span>
+              </div>
+            ) : null}
+
+            {hasCalendarData && (
+              <div className="inline-flex items-center gap-0.5 p-0.5 rounded-full neo-inset-sm">
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrendSource('leetcode');
+                    setHoveredBar(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer ${
+                    trendSource === 'leetcode' ? 'neo-raised-sm text-neo-primary' : 'text-neo-muted'
+                  }`}
+                >
+                  LeetCode
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setTrendSource('tracker');
+                    setHoveredBar(null);
+                  }}
+                  className={`px-2.5 py-1 rounded-full text-[11px] font-medium cursor-pointer ${
+                    trendSource === 'tracker' ? 'neo-raised-sm text-neo-primary' : 'text-neo-muted'
+                  }`}
+                >
+                  Tracker
+                </button>
               </div>
             )}
 
@@ -706,7 +750,7 @@ export function StatsTab({
                 const x = idx * slotW + (slotW - barW) / 2;
                 const isHovered = hoveredBar === idx;
 
-                if (!hasLocalTrendData && skills?.dailySubmissions) {
+                if (useLeetCodeCalendar) {
                   const h = bucket.subs > 0 ? Math.max(4, (bucket.subs / maxSubsValue) * 112) : 2;
                   return (
                     <g

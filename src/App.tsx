@@ -28,6 +28,7 @@ import {
   loadProfile,
   loadTheme,
   loadUsername,
+  mergeAcHistory,
   saveBackupSnoozedAt,
   saveGoals,
   saveLastBackupAt,
@@ -286,14 +287,32 @@ export default function App() {
       const upgradedCount = problems.filter(
         (p) => p.status !== 'solved' && recentMap.has(p.titleSlug),
       ).length;
+      const dateCorrectedCount = problems.filter((p) => {
+        const ts = recentMap.get(p.titleSlug);
+        return ts !== undefined && p.status === 'solved' && p.lastSolvedAt !== ts;
+      }).length;
       const now = Date.now();
       const additions = await fetchRecentAdditions(fetched.recentAccepted, trackedSlugs, now);
 
-      if (additions.length > 0 || upgradedCount > 0) {
+      // Keep rolling 30d AC history cache updated with real LeetCode timestamps
+      const acEntries: LastMonthQuestion[] = [];
+      for (const a of additions) {
+        if (a.lastSolvedAt) acEntries.push({ ...a, solvedAt: a.lastSolvedAt });
+      }
+      for (const p of problems) {
+        const ts = recentMap.get(p.titleSlug);
+        if (ts !== undefined) acEntries.push({ ...p, solvedAt: ts });
+      }
+      if (acEntries.length > 0) {
+        mergeAcHistory(fetched.username, acEntries);
+      }
+
+      if (additions.length > 0 || upgradedCount > 0 || dateCorrectedCount > 0) {
         setProblems((prev) => {
           const next = prev.map((p) => {
             const ts = recentMap.get(p.titleSlug);
-            if (ts !== undefined && p.status !== 'solved') {
+            if (ts === undefined) return p;
+            if (p.status !== 'solved' || p.lastSolvedAt !== ts) {
               return { ...p, status: 'solved' as const, lastSolvedAt: ts || now, updatedAt: now };
             }
             return p;
@@ -305,7 +324,9 @@ export default function App() {
         showToast(
           additions.length > 0
             ? `Synced · ${additions.length} new solved`
-            : `Synced · updated ${upgradedCount} solved`,
+            : upgradedCount > 0
+              ? `Synced · updated ${upgradedCount} solved`
+              : `Synced solve dates (${dateCorrectedCount})`,
         );
       } else {
         showToast('Up to date');

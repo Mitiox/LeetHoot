@@ -6,6 +6,16 @@ export function getDayKey(timestamp: number): string {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
 }
 
+export function getUtcDayKey(timestamp: number): string {
+  const d = new Date(timestamp);
+  return `${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}-${String(d.getUTCDate()).padStart(2, '0')}`;
+}
+
+export function getStartOfWeekFromDayKey(dayKey: string): number {
+  const [y, m, d] = dayKey.split('-').map(Number);
+  return getStartOfWeek(new Date(y, m - 1, d).getTime());
+}
+
 export function getStartOfWeek(timestamp: number): number {
   const d = new Date(timestamp);
   d.setHours(0, 0, 0, 0);
