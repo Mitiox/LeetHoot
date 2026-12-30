@@ -186,11 +186,68 @@ export default function App() {
   usePersistAfterMount(profile, saveProfile);
   usePersistAfterMount(username, saveUsername);
 
+  const AUTO_REFRESH_MIN_GAP_MS = 60 * 1000;
+  const AUTO_REFRESH_INTERVAL_MS = 5 * 60 * 1000;
+  const activeUsernameRef = useRef(username);
+  const autoRefreshInFlightRef = useRef(false);
+  const lastProfileFetchRef = useRef(profile?.fetchedAt ?? 0);
+
+  useEffect(() => {
+    activeUsernameRef.current = username;
+  }, [username]);
+
+  const refreshProfileSilently = useCallback(async (force = false) => {
+    const targetUser = activeUsernameRef.current.trim();
+    if (!targetUser || autoRefreshInFlightRef.current) return;
+    if (!force && Date.now() - lastProfileFetchRef.current < AUTO_REFRESH_MIN_GAP_MS) return;
+
+    autoRefreshInFlightRef.current = true;
+    try {
+      const fetched = await fetchLeetCodeProfile(targetUser, true);
+      if (activeUsernameRef.current.trim().toLowerCase() !== targetUser.toLowerCase()) return;
+      lastProfileFetchRef.current = fetched.fetchedAt || Date.now();
+      setProfile(fetched);
+    } catch {
+      // Silent background sync: keep showing last known profile until next attempt
+    } finally {
+      autoRefreshInFlightRef.current = false;
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!username.trim()) return;
+    // Fetch fresh solved count, ranking, and streak automatically on launch / account change
+    // (skip duplicate fetch if we literally just connected this profile moments ago).
+    const shouldForce = Date.now() - lastProfileFetchRef.current > 10 * 1000;
+    void refreshProfileSilently(shouldForce);
+
+    const onFocusOrVisible = () => {
+      if (document.visibilityState === 'visible') {
+        void refreshProfileSilently(false);
+      }
+    };
+
+    const intervalId = window.setInterval(() => {
+      if (document.visibilityState === 'visible') {
+        void refreshProfileSilently(true);
+      }
+    }, AUTO_REFRESH_INTERVAL_MS);
+
+    window.addEventListener('focus', onFocusOrVisible);
+    document.addEventListener('visibilitychange', onFocusOrVisible);
+    return () => {
+      window.clearInterval(intervalId);
+      window.removeEventListener('focus', onFocusOrVisible);
+      document.removeEventListener('visibilitychange', onFocusOrVisible);
+    };
+  }, [username, refreshProfileSilently]);
+
   const handleConnectProfile = async (nextUsername: string) => {
     setProfileLoading(true);
     setProfileError(null);
     try {
       const fetched = await fetchLeetCodeProfile(nextUsername, true);
+      lastProfileFetchRef.current = fetched.fetchedAt || Date.now();
       setProfile(fetched);
       setUsername(fetched.username);
       showToast(`Connected @${fetched.username}`);
@@ -207,6 +264,7 @@ export default function App() {
     setProfileError(null);
     try {
       const fetched = await fetchLeetCodeProfile(username, true);
+      lastProfileFetchRef.current = fetched.fetchedAt || Date.now();
       setProfile(fetched);
       showToast('Stats refreshed');
     } catch (err: unknown) {
@@ -218,6 +276,7 @@ export default function App() {
   };
 
   const handleDisconnectProfile = () => {
+    lastProfileFetchRef.current = 0;
     setProfile(null);
     setUsername('');
     setProfileError(null);
@@ -279,6 +338,7 @@ export default function App() {
     setProfileError(null);
     try {
       const fetched = await fetchLeetCodeProfile(username, true);
+      lastProfileFetchRef.current = fetched.fetchedAt || Date.now();
       setProfile(fetched);
 
       const recentMap = new Map<string, number>(

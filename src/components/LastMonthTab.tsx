@@ -63,6 +63,7 @@ export function LastMonthTab({
 
   // Optional session cookie drawer (never persisted)
   const [cookieOpen, setCookieOpen] = useState(false);
+  const [cookieHelpOpen, setCookieHelpOpen] = useState(false);
   const [sessionCookie, setSessionCookie] = useState('');
 
   const reqSeqRef = useRef(0);
@@ -304,11 +305,35 @@ export function LastMonthTab({
       {/* Optional LEETCODE_SESSION drawer */}
       {cookieOpen && (
         <form onSubmit={handleCookieSubmit} className="neo-card rounded-2xl p-4 space-y-2.5">
-          <p className="text-[11px] text-neo-muted leading-relaxed">
-            LeetCode&apos;s public API caps recent accepted submissions at <strong>20</strong>. Paste
-            your <code className="font-mono text-neo-secondary">LEETCODE_SESSION</code> cookie to
-            fetch full 30-day history once — it is sent only to your local server and never saved.
-          </p>
+          <div className="flex items-start justify-between gap-2.5">
+            <p className="text-[11px] text-neo-muted leading-relaxed">
+              LeetCode&apos;s public API caps recent accepted submissions at <strong>20</strong>. Paste
+              your <code className="font-mono text-neo-secondary">LEETCODE_SESSION</code> cookie to
+              fetch full 30-day history once — it is sent only to your local server and never saved.
+            </p>
+            <button
+              type="button"
+              onClick={() => setCookieHelpOpen((v) => !v)}
+              className={`w-6 h-6 rounded-full flex items-center justify-center shrink-0 text-[11px] font-mono font-semibold cursor-pointer transition-all ${
+                cookieHelpOpen
+                  ? 'neo-inset-sm text-neo-primary'
+                  : 'neo-btn text-neo-muted hover:text-neo-primary'
+              }`}
+              title="How to find your LEETCODE_SESSION key"
+              aria-label="How to find your LEETCODE_SESSION key"
+              aria-expanded={cookieHelpOpen}
+            >
+              ?
+            </button>
+          </div>
+          {cookieHelpOpen && (
+            <ol className="neo-inset-sm rounded-xl px-3.5 py-2.5 space-y-1 text-[11px] text-neo-secondary list-decimal list-inside leading-relaxed">
+              <li>Sign in to <strong>leetcode.com</strong> in your browser.</li>
+              <li>Open DevTools (<span className="font-mono">F12</span> or <span className="font-mono">Ctrl+Shift+I</span>).</li>
+              <li>Go to <strong>Application</strong> (or <strong>Storage</strong>) → <strong>Cookies</strong> → <span className="font-mono">https://leetcode.com</span>.</li>
+              <li>Copy the value of <span className="font-mono">LEETCODE_SESSION</span> and paste it below.</li>
+            </ol>
+          )}
           <div className="flex gap-2">
             <input
               type="password"
